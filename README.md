@@ -206,6 +206,35 @@ Anway.push_bulk([Anway::Job.new('image.resize', [1]), Anway::Job.new('image.resi
 
 `client.push_bulk(jobs)` sends one `PUSHB`. It takes at most 1,000 jobs, and more raise `ArgumentError` before the send.
 
+## Async push
+
+`push_async` hands the job to a pusher in the client and returns at once. The pusher sends the jobs in the background with `PUSHB`: 100 jobs, or the jobs it has 5 ms after the first one. Use it in a web request that pushes a job on each call, so that the answer does not wait for the synced write of the server. Async push needs server v0.3.2 or later (`PUSHB`).
+
+```ruby
+WelcomeJob.push_async(42)
+WelcomeJob.set(queue: 'events').push_async(42)
+
+Anway.push_async('call.created', [{ 'id' => 42 }], queue: 'events')
+Anway.flush(2) # waits until the server has them, for at most 2 seconds
+```
+
+- It returns the jid. It checks the job before it returns, so a job that is not valid raises `ArgumentError` in the caller.
+- When 10,000 jobs wait, `push_async` sends the job with `PUSH` and waits for it. A slow server slows the app, and memory does not grow.
+- A failed `PUSHB` is sent again 3 times (after 0.1, 0.2 and 0.4 seconds). A job that the server refuses, such as a duplicate jid, and the jobs of a `PUSHB` whose retries end, go to `on_push_error`. Without it, the gem writes each job JSON to the logger.
+- A normal exit sends the waiting jobs, for at most 5 seconds. A forked process starts its own pusher and never sends the jobs of its parent.
+- In a database transaction, the job goes to the pusher after the commit. In a test mode, `push_async` is `perform_async`.
+
+**What you trade:** the server has the job only after the send. A process that dies before it (`kill -9`, out of memory) loses the jobs in its pusher. Use `perform_async` for jobs that must never be lost.
+
+```ruby
+Anway.configure do |config|
+  config.async_push = { batch: 100, linger: 0.005, max_pending: 10_000, retries: 3, close_timeout: 5 }
+  config.on_push_error { |jobs, reason| ErrorTracker.notify(reason, jids: jobs.map(&:jid)) }
+end
+```
+
+`client.push_async(job)` and `client.flush(timeout)` do the same on an `Anway::Client`. `Anway::Client.new(url, async: { linger: 0.01, on_error: ->(jobs, reason) {} })` sets its options.
+
 ## Topics
 
 A topic sends one event to many queues. Each subscription of the topic gets one copy of the event, as a normal job in its own queue. Topics need server v0.3.0 or later.

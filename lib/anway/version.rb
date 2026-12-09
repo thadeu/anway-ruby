@@ -4,5 +4,5 @@ module Anway
   VERSION = '0.8.0'
 
   # The anway server that the platform gems carry, and that CI tests against.
-  SERVER_VERSION = '0.8.0'
+  SERVER_VERSION = '0.9.1'
 end

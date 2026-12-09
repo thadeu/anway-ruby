@@ -1,11 +1,12 @@
 # frozen_string_literal: true
 
 require 'logger'
+require_relative 'pusher'
 
 module Anway
   class Configuration
     attr_accessor :url, :console_url, :pool_size, :timeout, :tls, :logger, :push_wrapper, :reloader, :log_tags
-    attr_reader :middleware, :error_handlers
+    attr_reader :middleware, :error_handlers, :async_push, :push_error_handler
 
     def initialize
       @url = nil
@@ -19,6 +20,22 @@ module Anway
       @reloader = ->(&block) { block.call }
       @middleware = []
       @error_handlers = []
+      @async_push = Pusher::DEFAULTS.dup
+      @push_error_handler = nil
+    end
+
+    # The options of push_async: batch, linger (seconds), max_pending,
+    # retries, and close_timeout (seconds). See Anway::Pusher.
+    def async_push=(options)
+      Options.check!(options, Pusher::DEFAULTS.keys)
+
+      @async_push = Pusher::DEFAULTS.merge(options)
+    end
+
+    # Called with the jobs and the reason when an async push fails for good.
+    # The default writes each job JSON to the logger.
+    def on_push_error(&block)
+      @push_error_handler = block
     end
 
     # The first middleware added is the outermost. An object has `call(job)`

@@ -29,18 +29,43 @@ module Anway
     PublishResult = Data.define(:event, :jobs, :duplicate, :error)
 
     # A blank URL uses ANWAY_URL, then the local default.
-    def initialize(url = nil, pool_size: 8, timeout: 10, tls: nil, wid: nil, labels: [], identity: {})
+    # async has the options of Anway::Pusher, for push_async.
+    def initialize(url = nil, pool_size: 8, timeout: 10, tls: nil, wid: nil, labels: [], identity: {}, async: {})
       @endpoint = parse_url(url || ENV.fetch('ANWAY_URL', nil) || DEFAULT_URL)
       @timeout = timeout
       @wid = wid
+      @async = async
+      @pusher_lock = Mutex.new
 
       @pool = Pool.new(pool_size) do
         Connection.new(@endpoint, timeout: timeout, tls: tls, wid: wid, labels: labels, identity: identity)
       end
     end
 
+    # Sends the jobs of push_async first, for at most the close_timeout of
+    # the pusher.
     def close
+      @pusher&.close
       @pool.close
+    end
+
+    # Hands the job to the pusher of this client and returns its jid at once.
+    # The pusher sends the jobs with PUSHB in the background. See
+    # Anway::Pusher for the options, the errors, and what a crash loses.
+    def push_async(job)
+      pusher.push(job)
+    end
+
+    # Waits until the server has the jobs of push_async. Returns false when
+    # the timeout ends first.
+    def flush(timeout = nil)
+      return true unless @pusher
+
+      timeout ? @pusher.flush(timeout) : @pusher.flush
+    end
+
+    def pusher
+      @pusher_lock.synchronize { @pusher ||= Pusher.new(self, **@async) }
     end
 
     # Raises NotUnique when a unique lock blocks the job.

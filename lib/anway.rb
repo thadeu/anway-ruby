@@ -9,6 +9,7 @@ require_relative 'anway/job'
 require_relative 'anway/connection'
 require_relative 'anway/pool'
 require_relative 'anway/client'
+require_relative 'anway/pusher'
 require_relative 'anway/worker'
 require_relative 'anway/worker/dsl'
 require_relative 'anway/executor'
@@ -41,7 +42,7 @@ module Anway
     def client
       @lock.synchronize do
         @client ||= Client.new(
-          config.url, pool_size: config.pool_size, timeout: config.timeout, tls: config.tls
+          config.url, pool_size: config.pool_size, timeout: config.timeout, tls: config.tls, async: async_options
         )
       end
     end
@@ -61,6 +62,34 @@ module Anway
       config.push_wrapper.call { client.push(job) }
 
       job.jid
+    end
+
+    # As push, but the job goes to the pusher of the client, which sends it
+    # with PUSHB in the background, so the caller does not wait for the
+    # server. Returns the jid. Use it for jobs that the app can lose in a
+    # crash, such as events and notifications. See Anway::Pusher.
+    def push_async(event, args = [], **options)
+      enqueue_async(Job.new(event, args, **options))
+    end
+
+    # Inside a database transaction, the job goes to the pusher after the
+    # commit. A test mode treats it as enqueue.
+    def enqueue_async(job)
+      testing = const_defined?(:Testing) ? Testing : nil
+
+      return testing.enqueue(job) if testing&.mode
+
+      flush_at_exit
+
+      config.push_wrapper.call { client.push_async(job) }
+
+      job.jid
+    end
+
+    # Waits until the server has the jobs of push_async. Returns false when
+    # the timeout ends first.
+    def flush(timeout = nil)
+      @client ? @client.flush(timeout) : true
     end
 
     # Sends the jobs with one PUSHB for each Client::MAX_BULK jobs. Returns
@@ -195,6 +224,23 @@ module Anway
     end
 
     private
+
+    def async_options
+      config.async_push.merge(on_error: config.push_error_handler, logger: config.logger)
+    end
+
+    # A normal exit sends the jobs that wait in the pusher.
+    def flush_at_exit
+      return if @flush_at_exit
+
+      @lock.synchronize do
+        next if @flush_at_exit
+
+        @flush_at_exit = true
+
+        at_exit { @client&.pusher&.close }
+      end
+    end
 
     def fake_testing? = const_defined?(:Testing) && Testing.mode == :fake
   end

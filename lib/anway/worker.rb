@@ -16,6 +16,7 @@ module Anway
   #   WelcomeJob.perform_async(42)
   #   WelcomeJob.set(queue: 'low', unique_for: 60).perform_async(42)
   #   WelcomeJob.perform_bulk([[1], [2], [3]])
+  #   WelcomeJob.push_async(42)
   #
   # The keys are the input contract (Anway::Options). The event is the job
   # type on the wire, and the default is the class name. Each topic makes one
@@ -182,6 +183,12 @@ module Anway
         enqueue_with(args, { at: time })
       end
 
+      # As perform_async, but the caller does not wait for the server: the job
+      # goes to the pusher of the client (Anway.push_async).
+      def push_async(*args)
+        enqueue_with(args, {}, async: true)
+      end
+
       def perform_in(seconds, *args)
         enqueue_with(args, { at: Time.now + seconds.to_f })
       end
@@ -204,10 +211,11 @@ module Anway
         bulk_with(args_list, {})
       end
 
-      def enqueue_with(args, options)
+      def enqueue_with(args, options, async: false)
         event, push = push_options(options)
+        job = Job.new(event, args, **push)
 
-        Anway.enqueue(Job.new(event, args, **push))
+        async ? Anway.enqueue_async(job) : Anway.enqueue(job)
       end
 
       def bulk_with(args_list, options)
@@ -272,6 +280,10 @@ module Anway
 
       def perform_async(*args)
         @klass.enqueue_with(args, @options)
+      end
+
+      def push_async(*args)
+        @klass.enqueue_with(args, @options, async: true)
       end
 
       def perform_at(time, *args)
