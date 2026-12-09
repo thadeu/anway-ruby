@@ -207,7 +207,8 @@ module Anway
     def console_env
       host, port = split(console_bind)
 
-      { 'HOST' => host, 'PORT' => port, 'ANWAY_API_URL' => console_api, 'ANWAY_API_TOKEN' => present(@console['token']) || web_token.to_s }
+      # A console before 0.8.1 reads only HOST and PORT. Drop them in 0.9.0.
+      { 'ANWAY_UI_HOST' => host, 'ANWAY_UI_PORT' => port, 'HOST' => host, 'PORT' => port, 'ANWAY_API_URL' => console_api, 'ANWAY_API_TOKEN' => present(@console['token']) || web_token.to_s }
     end
 
     # The environment of the server binary.

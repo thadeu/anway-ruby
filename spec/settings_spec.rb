@@ -70,7 +70,7 @@ RSpec.describe Anway::Settings do
 
     expect(subject.console_path).to eq(File.expand_path('bin/console'))
     expect(subject.console_url).to eq('http://127.0.0.1:7421')
-    expect(subject.console_env).to include('HOST' => '127.0.0.1', 'PORT' => '7421', 'ANWAY_API_URL' => 'http://127.0.0.1:7420')
+    expect(subject.console_env).to include('ANWAY_UI_HOST' => '127.0.0.1', 'ANWAY_UI_PORT' => '7421', 'ANWAY_API_URL' => 'http://127.0.0.1:7420')
     expect(subject.server_env).to include('ANWAY_API_ADDR' => '127.0.0.1:7420')
     expect(subject.console_env['ANWAY_API_TOKEN']).to eq(subject.server_env['ANWAY_API_TOKEN']).and match(/\A\h{32}\z/)
   end
@@ -80,7 +80,7 @@ RSpec.describe Anway::Settings do
     subject = settings(content, env: { 'ANWAY_CONSOLE_PATH' => '/opt/anway-console' })
 
     expect(subject.console_path).to eq('/opt/anway-console')
-    expect(subject.console_env).to eq('HOST' => '0.0.0.0', 'PORT' => '9000', 'ANWAY_API_URL' => 'http://other:7420', 'ANWAY_API_TOKEN' => 't')
+    expect(subject.console_env).to eq('ANWAY_UI_HOST' => '0.0.0.0', 'ANWAY_UI_PORT' => '9000', 'HOST' => '0.0.0.0', 'PORT' => '9000', 'ANWAY_API_URL' => 'http://other:7420', 'ANWAY_API_TOKEN' => 't')
     expect(subject.console_url).to eq('http://127.0.0.1:9000')
   end
 
