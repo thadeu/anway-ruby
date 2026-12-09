@@ -18,7 +18,7 @@ RSpec.describe 'worker identity' do
 
   it 'sends the hostname, tag, queues, concurrency, autoscale, and limit in HELLO' do
     web = "127.0.0.1:#{free_port}"
-    server = start_server('WEB_ADDR' => web, 'WEB_TOKEN' => 't')
+    server = start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => 't')
 
     identity = { hostname: 'worker.1', tag: 'shop', queues: %w[default mailers], concurrency: 5, autoscale: { max: 12 }, max_concurrency: 10 }
     client = open_client(server.url, identity: identity)

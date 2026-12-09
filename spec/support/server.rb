@@ -19,7 +19,7 @@ class TestServer
   end
 
   def start
-    env = { 'BIND_ADDR' => addr, 'DATA_DIR' => dir, 'SHUTDOWN_TIMEOUT' => '1s' }.merge(@env)
+    env = { 'ANWAY_ADDR' => addr, 'ANWAY_DATA_DIR' => dir, 'ANWAY_SHUTDOWN_TIMEOUT' => '1s' }.merge(@env)
 
     @pid = Process.spawn(env, ENV.fetch('SERVER_BIN'), out: File::NULL, err: File::NULL)
 

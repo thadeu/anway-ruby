@@ -7,7 +7,7 @@ require 'anway/cli'
 RSpec.describe 'inspecting jobs' do
   let(:token) { 'inspect-token' }
   let(:web) { "127.0.0.1:#{free_port}" }
-  let(:server) { start_server('WEB_ADDR' => web, 'WEB_TOKEN' => token) }
+  let(:server) { start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => token) }
   let(:client) { Anway::Client.new(server.url, wid: 'inspect-worker') }
   let(:api) { Anway::Api.new(url: "http://#{web}", token: token) }
 

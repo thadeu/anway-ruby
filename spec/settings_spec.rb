@@ -13,7 +13,7 @@ RSpec.describe Anway::Settings do
 
     expect(subject.mode).to eq('embedded')
     expect(subject.client_url).to eq('tcp://127.0.0.1:7419')
-    expect(subject.server_env).to include('BIND_ADDR' => '127.0.0.1:7419', 'DATA_DIR' => File.expand_path('storage/anway'), 'WEB_ADDR' => '127.0.0.1:7420')
+    expect(subject.server_env).to include('ANWAY_ADDR' => '127.0.0.1:7419', 'ANWAY_DATA_DIR' => File.expand_path('storage/anway'), 'ANWAY_API_ADDR' => '127.0.0.1:7420')
   end
 
   it 'uses an external server when the file has a url' do
@@ -49,16 +49,16 @@ RSpec.describe Anway::Settings do
 
     expect(subject.worker_options).to eq(concurrency: 20, queues: %w[a b])
     expect(subject.client_url).to eq('tcp://:secret@127.0.0.1:7500')
-    expect(subject.server_env).to include('BIND_ADDR' => '0.0.0.0:7500', 'SERVER_PASSWORD' => 'secret')
+    expect(subject.server_env).to include('ANWAY_ADDR' => '0.0.0.0:7500', 'ANWAY_PASSWORD' => 'secret')
   end
 
   it 'opens the HTTP API of an embedded server on the loopback, and of an external one only when web is set' do
-    expect(settings.server_env).to include('WEB_ADDR' => '127.0.0.1:7420')
+    expect(settings.server_env).to include('ANWAY_API_ADDR' => '127.0.0.1:7420')
     expect(settings({ 'url' => 'tcp://x:7419' }).web).to be_nil
 
     subject = settings({ 'server' => { 'web' => '127.0.0.1:7420', 'web_token' => 'dev' } })
 
-    expect(subject.server_env).to include('WEB_ADDR' => '127.0.0.1:7420', 'WEB_TOKEN' => 'dev')
+    expect(subject.server_env).to include('ANWAY_API_ADDR' => '127.0.0.1:7420', 'ANWAY_API_TOKEN' => 'dev')
   end
 
   it 'starts no console without a binary' do
@@ -71,8 +71,8 @@ RSpec.describe Anway::Settings do
     expect(subject.console_path).to eq(File.expand_path('bin/console'))
     expect(subject.console_url).to eq('http://127.0.0.1:7421')
     expect(subject.console_env).to include('HOST' => '127.0.0.1', 'PORT' => '7421', 'ANWAY_API_URL' => 'http://127.0.0.1:7420')
-    expect(subject.server_env).to include('WEB_ADDR' => '127.0.0.1:7420')
-    expect(subject.console_env['WEB_TOKEN']).to eq(subject.server_env['WEB_TOKEN']).and match(/\A\h{32}\z/)
+    expect(subject.server_env).to include('ANWAY_API_ADDR' => '127.0.0.1:7420')
+    expect(subject.console_env['ANWAY_API_TOKEN']).to eq(subject.server_env['ANWAY_API_TOKEN']).and match(/\A\h{32}\z/)
   end
 
   it 'uses ANWAY_CONSOLE_PATH, and the API and token that the file names' do
@@ -80,7 +80,7 @@ RSpec.describe Anway::Settings do
     subject = settings(content, env: { 'ANWAY_CONSOLE_PATH' => '/opt/anway-console' })
 
     expect(subject.console_path).to eq('/opt/anway-console')
-    expect(subject.console_env).to eq('HOST' => '0.0.0.0', 'PORT' => '9000', 'ANWAY_API_URL' => 'http://other:7420', 'WEB_TOKEN' => 't')
+    expect(subject.console_env).to eq('HOST' => '0.0.0.0', 'PORT' => '9000', 'ANWAY_API_URL' => 'http://other:7420', 'ANWAY_API_TOKEN' => 't')
     expect(subject.console_url).to eq('http://127.0.0.1:9000')
   end
 

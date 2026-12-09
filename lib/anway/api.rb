@@ -5,7 +5,7 @@ require 'net/http'
 require 'uri'
 
 module Anway
-  # Api reads the server's HTTP API (WEB_ADDR) with its web token. It is
+  # Api reads the server's HTTP API (ANWAY_API_ADDR) with its web token. It is
   # what `anway jobs` and Anway.jobs use.
   class Api
     # The server does not answer on the API address.

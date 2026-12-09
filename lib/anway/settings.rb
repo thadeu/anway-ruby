@@ -207,16 +207,16 @@ module Anway
     def console_env
       host, port = split(console_bind)
 
-      { 'HOST' => host, 'PORT' => port, 'ANWAY_API_URL' => console_api, 'WEB_TOKEN' => present(@console['token']) || web_token.to_s }
+      { 'HOST' => host, 'PORT' => port, 'ANWAY_API_URL' => console_api, 'ANWAY_API_TOKEN' => present(@console['token']) || web_token.to_s }
     end
 
     # The environment of the server binary.
     def server_env
-      env = { 'BIND_ADDR' => bind, 'DATA_DIR' => File.expand_path(data) }
+      env = { 'ANWAY_ADDR' => bind, 'ANWAY_DATA_DIR' => File.expand_path(data) }
 
-      env['SERVER_PASSWORD'] = password if password
-      env['WEB_ADDR'] = web if web
-      env['WEB_TOKEN'] = web_token if web_token
+      env['ANWAY_PASSWORD'] = password if password
+      env['ANWAY_API_ADDR'] = web if web
+      env['ANWAY_API_TOKEN'] = web_token if web_token
 
       env
     end

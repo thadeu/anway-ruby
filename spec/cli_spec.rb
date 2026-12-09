@@ -148,7 +148,7 @@ RSpec.describe 'anway command' do
 
   it 'sends the cron of the classes and of the YAML file with the tag, and fetches their queues' do
     web = "127.0.0.1:#{TCPServer.new('127.0.0.1', 0).then { |socket| socket.addr[1].tap { socket.close } }}"
-    server = start_server('WEB_ADDR' => web, 'WEB_TOKEN' => 't')
+    server = start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => 't')
     _pid, reader = spawn_cli(server.url, '-r', 'spec/fixtures/cron_jobs.rb', '-C', 'spec/fixtures/cron.yml')
 
     startup = read_until(reader, 'anway started')

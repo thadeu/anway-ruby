@@ -12,7 +12,7 @@ RSpec.describe 'schedules' do
   def web_server
     @web = free_web
 
-    start_server('WEB_ADDR' => @web, 'WEB_TOKEN' => 't')
+    start_server('ANWAY_API_ADDR' => @web, 'ANWAY_API_TOKEN' => 't')
   end
 
   # The client cron entries of a tag, as GET /api/v1/schedules shows them.

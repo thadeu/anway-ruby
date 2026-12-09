@@ -202,7 +202,7 @@ RSpec.describe 'client conformance' do
   end
 
   it 'C02 connects with a password and rejects a wrong one' do
-    protected_server = start_server('SERVER_PASSWORD' => 'secret')
+    protected_server = start_server('ANWAY_PASSWORD' => 'secret')
 
     expect(open_client("tcp://:secret@#{protected_server.addr}").info).to include('server')
     expect { open_client("tcp://:wrong@#{protected_server.addr}").info }.to raise_error(Anway::ServerError)
@@ -218,7 +218,7 @@ RSpec.describe 'client conformance' do
       File.write(cert_file, certificate.to_pem)
       File.write(key_file, key.to_pem)
 
-      secure = start_server('TLS_CERT_FILE' => cert_file, 'TLS_KEY_FILE' => key_file)
+      secure = start_server('ANWAY_TLS_CERT_FILE' => cert_file, 'ANWAY_TLS_KEY_FILE' => key_file)
       port = secure.addr.split(':').last
       url = "tcp+tls://localhost:#{port}"
 
@@ -717,7 +717,7 @@ RSpec.describe 'worker conformance' do
 
   it 'W12 starts and stops threads when a beat asks, and a stopping thread finishes its job' do
     web = "127.0.0.1:#{TCPServer.new('127.0.0.1', 0).then { |socket| socket.addr[1].tap { socket.close } }}"
-    scaled = start_server('WEB_ADDR' => web, 'WEB_TOKEN' => 't')
+    scaled = start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => 't')
     current = Anway::Runner.new(url: scaled.url, concurrency: 1, beat_interval: 0.05)
     api = Net::HTTP.new(*web.split(':').then { |host, port| [host, port.to_i] })
 
@@ -760,7 +760,7 @@ RSpec.describe 'worker conformance' do
 
   it 'W12 reports a new thread count at once, not at the next beat' do
     web = "127.0.0.1:#{TCPServer.new('127.0.0.1', 0).then { |socket| socket.addr[1].tap { socket.close } }}"
-    scaled = start_server('WEB_ADDR' => web, 'WEB_TOKEN' => 't')
+    scaled = start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => 't')
     current = Anway::Runner.new(url: scaled.url, concurrency: 1, beat_interval: 2)
     api = Net::HTTP.new(*web.split(':').then { |host, port| [host, port.to_i] })
 
