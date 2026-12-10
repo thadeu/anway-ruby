@@ -16,11 +16,11 @@ RSpec.describe 'worker identity' do
     server.close
   end
 
-  it 'sends the hostname, tag, queues, concurrency, autoscale, and limit in HELLO' do
+  it 'sends the hostname, tag, name, queues, concurrency, autoscale, and limit in HELLO' do
     web = "127.0.0.1:#{free_port}"
     server = start_server('ANWAY_API_ADDR' => web, 'ANWAY_API_TOKEN' => 't')
 
-    identity = { hostname: 'worker.1', tag: 'shop', queues: %w[default mailers], concurrency: 5, autoscale: { max: 12 }, max_concurrency: 10 }
+    identity = { hostname: 'worker.1', tag: 'shop', name: 'Mailer', queues: %w[default mailers], concurrency: 5, autoscale: { max: 12 }, max_concurrency: 10 }
     client = open_client(server.url, identity: identity)
 
     client.beat
@@ -30,7 +30,7 @@ RSpec.describe 'worker identity' do
     workers = JSON.parse(Net::HTTP.start(host, port.to_i) { |http| http.request(request) }.body)['workers']
 
     expect(workers.size).to eq(1)
-    expect(workers.first).to include('hostname' => 'worker.1', 'pid' => Process.pid, 'tag' => 'shop',
+    expect(workers.first).to include('hostname' => 'worker.1', 'pid' => Process.pid, 'tag' => 'shop', 'name' => 'Mailer',
                                      'queues' => %w[default mailers], 'concurrency' => 5)
     expect(workers.first['started_seconds']).to be_between(0, 5)
     expect(workers.first).to include('max_concurrency' => 10, 'autoscale' => { 'min' => 5, 'max' => 10 })

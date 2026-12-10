@@ -27,7 +27,7 @@ module Anway
     DEFAULT_WEB = '127.0.0.1:7420'
     DEFAULT_CONSOLE = '127.0.0.1:7421'
     MODES = %w[embedded external].freeze
-    KEYS = %w[queues concurrency timeout labels hostname tag autoscale require url server console log_tags cron].freeze
+    KEYS = %w[queues concurrency timeout labels hostname tag name autoscale require url server console log_tags cron].freeze
     SERVER_KEYS = %w[mode bind data password web web_token].freeze
     CONSOLE_KEYS = %w[path bind api token].freeze
 
@@ -58,12 +58,13 @@ module Anway
     end
 
     # Options for the worker, as the CLI names them.
-    # ANWAY_HOSTNAME and ANWAY_TAG come before the file.
+    # ANWAY_HOSTNAME, ANWAY_TAG, and ANWAY_WORKER_NAME come before the file.
     def worker_options
-      options = @values.slice('queues', 'concurrency', 'timeout', 'labels', 'hostname', 'tag', 'require').transform_keys(&:to_sym)
+      options = @values.slice('queues', 'concurrency', 'timeout', 'labels', 'hostname', 'tag', 'name', 'require').transform_keys(&:to_sym)
 
       options[:hostname] = present(@env['ANWAY_HOSTNAME']) || present(options[:hostname])
       options[:tag] = present(@env['ANWAY_TAG']) || present(options[:tag])
+      options[:name] = present(@env['ANWAY_WORKER_NAME']) || present(options[:name])
       options[:autoscale] = autoscale
 
       options.compact

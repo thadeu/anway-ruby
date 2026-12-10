@@ -18,7 +18,8 @@ module Anway
     attr_reader :wid
 
     # The console shows the worker as hostname:pid with its tag. A nil
-    # hostname uses the machine name. The server can change the thread count
+    # hostname uses the machine name. name, when set, is the label that the
+    # console shows in place of hostname:pid. It is only a label. The server can change the thread count
     # in a BEAT reply, up to limit, such as the database pool size. autoscale,
     # as { max: n } or { min: n, max: n }, starts the worker with autoscale on.
     # subscriptions is a list of Worker::Subscription. The default is the
@@ -30,7 +31,7 @@ module Anway
     # cron_tag, run raises ArgumentError: a default tag could join the entries
     # of two apps on one server.
     def initialize(queues: ['default'], concurrency: 10, timeout: 25, cancel_grace: 5, labels: [],
-                   hostname: nil, tag: nil, autoscale: nil, limit: nil, subscriptions: nil,
+                   hostname: nil, tag: nil, name: nil, autoscale: nil, limit: nil, subscriptions: nil,
                    cron: nil, cron_tag: tag, beat_interval: BEAT_INTERVAL, url: nil, logger: Anway.config.logger)
       @queues = Queues.new(queues)
       @subscriptions = subscriptions
@@ -59,7 +60,7 @@ module Anway
         wid: @wid,
         labels: ['ruby', *labels],
         identity: {
-          hostname: hostname, tag: tag, queues: @queues.names, concurrency: concurrency,
+          hostname: hostname, tag: tag, name: name, queues: @queues.names, concurrency: concurrency,
           autoscale: autoscale, max_concurrency: limit
         }
       )

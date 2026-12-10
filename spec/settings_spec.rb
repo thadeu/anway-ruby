@@ -106,12 +106,13 @@ RSpec.describe Anway::Settings do
     expect(described_class.load(path: path, environment: 'test', env: {}).worker_options).to include(concurrency: 3)
     expect { described_class.load(path: 'missing.yml', env: {}) }.to raise_error(ArgumentError, /not found/)
   end
-  it 'reads the worker hostname and tag from the file, with ANWAY_HOSTNAME and ANWAY_TAG first' do
-    content = { 'hostname' => 'worker.1', 'tag' => 'shop' }
+  it 'reads the worker hostname, tag, and name from the file, with ANWAY_HOSTNAME, ANWAY_TAG, and ANWAY_WORKER_NAME first' do
+    content = { 'hostname' => 'worker.1', 'tag' => 'shop', 'name' => 'Mailer' }
+    env = { 'ANWAY_HOSTNAME' => 'web-7', 'ANWAY_TAG' => 'store', 'ANWAY_WORKER_NAME' => 'Billing' }
 
-    expect(settings(content).worker_options).to include(hostname: 'worker.1', tag: 'shop')
-    expect(settings(content, env: { 'ANWAY_HOSTNAME' => 'web-7', 'ANWAY_TAG' => 'store' }).worker_options).to include(hostname: 'web-7', tag: 'store')
-    expect(settings.worker_options).not_to include(:hostname, :tag)
+    expect(settings(content).worker_options).to include(hostname: 'worker.1', tag: 'shop', name: 'Mailer')
+    expect(settings(content, env: env).worker_options).to include(hostname: 'web-7', tag: 'store', name: 'Billing')
+    expect(settings.worker_options).not_to include(:hostname, :tag, :name)
   end
 
   it 'reads autoscale and refuses a bad one' do

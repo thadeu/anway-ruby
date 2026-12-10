@@ -382,6 +382,7 @@ config.enable_reloading = ENV["ANWAY_WORKER"].blank?
 | `-e`, `--environment` | `RAILS_ENV`, `APP_ENV` | Environment section of the YAML file |
 | `-l`, `--label` | None | Worker label |
 | `-g`, `--tag` | The app folder | Name of the app in the console |
+| `--name` | None | Label of the worker in the console, in place of `hostname:pid` |
 | `-a`, `--autoscale` | Off | Turn on autoscale, up to this many threads |
 | `-v`, `--verbose` | Off | Debug logs |
 | `-V`, `--version` | | Print the version |
@@ -405,9 +406,22 @@ The console shows each worker process as `hostname:pid`, with its tag, queues, t
 ```yaml
 hostname: worker.1   # or ANWAY_HOSTNAME, for example from the container or dyno name
 tag: shop            # or ANWAY_TAG, or --tag
+name: Mailer         # optional, or ANWAY_WORKER_NAME, or --name
 ```
 
-`ANWAY_HOSTNAME` and `ANWAY_TAG` have priority over the file.
+`ANWAY_HOSTNAME`, `ANWAY_TAG`, and `ANWAY_WORKER_NAME` have priority over the file.
+
+`name` is an optional label that the console shows in place of `hostname:pid`. It is only a label: the hostname and the tag stay the identity of the worker. With one file per worker, each process gets its own name:
+
+```yaml
+# config/anway/high.yml
+name: Atendimento (alta)
+queues: [staging-high]
+```
+
+```
+bundle exec anway worker -C config/anway/high.yml
+```
 
 ### Threads and autoscale
 

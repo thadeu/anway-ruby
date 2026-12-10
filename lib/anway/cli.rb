@@ -91,6 +91,7 @@ module Anway
         options.on('-e', '--environment NAME', 'Environment name') { |name| @flags[:environment] = name }
         options.on('-l', '--label NAME', 'Worker label') { |name| (@flags[:labels] ||= []) << name }
         options.on('-g', '--tag NAME', 'Name of the app in the console') { |name| @flags[:tag] = name }
+        options.on('--name NAME', 'Label of the worker in the console') { |name| @flags[:name] = name }
         options.on('-a', '--autoscale MAX', Integer, 'Turn on autoscale, up to MAX threads') { |n| @flags[:autoscale] = { max: n } }
         options.on('-v', '--verbose', 'Debug logs') { @flags[:verbose] = true }
         options.on('--set SET', 'jobs: waiting, working, retries, scheduled, dead, or queue:NAME') { |set| @flags[:set] = set }
@@ -209,6 +210,7 @@ module Anway
         labels: @options[:labels],
         hostname: @options[:hostname],
         tag: @options[:tag] || default_tag,
+        name: @options[:name],
         cron: Anway.cron(@settings),
         cron_tag: @options[:tag],
         autoscale: @options[:autoscale],

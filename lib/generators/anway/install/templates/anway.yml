@@ -13,6 +13,10 @@ concurrency: 10
 # hostname: worker.1
 # tag: my_app
 
+# A label for this worker in the console, in place of hostname:pid.
+# ANWAY_WORKER_NAME or --name override it.
+# name: Mailer
+
 # Autoscale adds threads while jobs wait, up to max, and removes them when
 # the load drops. Keep max at or below the database pool of the worker.
 # autoscale:
