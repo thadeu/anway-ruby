@@ -37,6 +37,8 @@ module Anway
       @queues = Queues.new(queues)
       @subscriptions = subscriptions
       @cron = cron
+      @declared = nil
+      @declare_lock = Mutex.new
       @cron_tag = cron_tag
       @concurrency = concurrency
       @limit = limit
@@ -87,9 +89,9 @@ module Anway
     # at once. The subscriptions and the cron entries go to the server before
     # the first fetch.
     def run
-      cron = cron_entries
+      @cron_entries = cron_entries
 
-      return shutdown_beat(nil) unless register(cron)
+      return shutdown_beat(nil) unless register
 
       @lock.synchronize { @processors = Array.new(@concurrency) { start_processor } }
 
@@ -115,14 +117,14 @@ module Anway
     # server can not be reached, it tries again forever, with a wait that
     # grows to REGISTER_MAX_PAUSE seconds. Returns false when a stop comes
     # first. A reply of the server, such as a bad cron entry, is raised.
-    def register(cron)
+    def register
       pause = ERROR_PAUSE
 
       loop do
-        @client.heartbeat(nil, concurrency: @concurrency)
+        # The loop has its own wait, and logs each failed try at once.
+        @client.heartbeat(nil, concurrency: @concurrency, resend: false)
 
-        subscribe_all
-        schedule_all(cron)
+        @declare_lock.synchronize { declare }
 
         return true
       rescue ConnectionError => e
@@ -150,6 +152,40 @@ module Anway
 
     def signal(letter)
       @events_writer.write_nonblock(letter, exception: false)
+    end
+
+    # Sends the subscriptions and the cron entries. Both are idempotent.
+    # Call it with @declare_lock held.
+    def declare
+      reconnects = @client.reconnects
+
+      subscribe_all
+      schedule_all(@cron_entries)
+
+      @declared = reconnects
+    end
+
+    # After a call went through on a new connection, the server can be a new
+    # one that lost its data, so the worker sends its subscriptions and cron
+    # entries again before the next fetch or at the next beat.
+    def redeclare
+      return if @client.reconnects == @declared
+
+      @declare_lock.synchronize do
+        next if @client.reconnects == @declared
+
+        @logger.info('anway reconnected, sends the subscriptions and the cron entries again')
+
+        declare
+      end
+    end
+
+    # A failed declare must not lose the state of the beat reply. The next
+    # beat or fetch tries again.
+    def redeclare_after_beat
+      redeclare
+    rescue StandardError => e
+      @logger.warn("anway could not send the subscriptions and the cron entries again: #{e.message}")
     end
 
     # SUBSCRIBE is idempotent, so each start sends all subscriptions. A
@@ -245,6 +281,8 @@ module Anway
     def beat(state)
       reply = @client.heartbeat(state, concurrency: @concurrency)
 
+      redeclare_after_beat
+
       # A new count goes to the server at once, not at the next beat, so the
       # console shows the threads that run, and the next autoscale step starts
       # from them.
@@ -332,6 +370,8 @@ module Anway
     end
 
     def fetch_next
+      redeclare
+
       @client.fetch(*@queues.order)
     rescue StandardError => e
       @logger.warn("fetch failed: #{e.message}")

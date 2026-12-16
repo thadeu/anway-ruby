@@ -10,12 +10,14 @@ module Anway
     DEFAULT_PORT = 7419
     FETCH_WAIT = 2
 
-    # A command that loses its connection goes again on a new one, up to
-    # reconnect_attempts more times. The first resend is at once, because an
-    # old pooled socket is the usual cause. Each next one waits RECONNECT_BASE
-    # seconds, twice as long each time, with jitter, up to
-    # reconnect_max_delay seconds.
-    RECONNECT_ATTEMPTS = 8
+    # A command that loses its connection goes again on a new one for up to
+    # reconnect_timeout seconds. When a reused pooled socket was dead, up to
+    # STALE_RESENDS resends go at once, because an old socket is the usual
+    # cause. Each next resend waits RECONNECT_BASE seconds, twice as long each
+    # time, with jitter, up to RECONNECT_MAX_DELAY seconds. A nil or negative
+    # reconnect_timeout sends no command again.
+    RECONNECT_TIMEOUT = 30
+    STALE_RESENDS = 3
     RECONNECT_BASE = 0.1
     RECONNECT_MAX_DELAY = 2
 
@@ -43,18 +45,18 @@ module Anway
     # A blank URL uses ANWAY_URL, then the local default.
     # async has the options of Anway::Pusher, for push_async.
     # idle_timeout: seconds after which an unused pooled connection is opened
-    # again before use (nil keeps it). reconnect_attempts and
-    # reconnect_max_delay: see RECONNECT_ATTEMPTS.
+    # again before use (nil keeps it). reconnect_timeout: see
+    # RECONNECT_TIMEOUT.
     def initialize(url = nil, pool_size: 8, timeout: 10, tls: nil, wid: nil, labels: [], identity: {}, async: {},
-                   idle_timeout: Pool::DEFAULT_IDLE_TIMEOUT, reconnect_attempts: RECONNECT_ATTEMPTS,
-                   reconnect_max_delay: RECONNECT_MAX_DELAY)
+                   idle_timeout: Pool::DEFAULT_IDLE_TIMEOUT, reconnect_timeout: RECONNECT_TIMEOUT)
       @endpoint = parse_url(url || ENV.fetch('ANWAY_URL', nil) || DEFAULT_URL)
       @timeout = timeout
       @wid = wid
       @async = async
       @pusher_lock = Mutex.new
-      @reconnect_attempts = reconnect_attempts
-      @reconnect_max_delay = reconnect_max_delay
+      @reconnect_timeout = reconnect_timeout
+      @reconnects = 0
+      @reconnects_lock = Mutex.new
 
       @pool = Pool.new(pool_size, idle_timeout: idle_timeout) do
         Connection.new(@endpoint, timeout: timeout, tls: tls, wid: wid, labels: labels, identity: identity)
@@ -81,6 +83,13 @@ module Anway
       return true unless @pusher
 
       timeout ? @pusher.flush(timeout) : @pusher.flush
+    end
+
+    # The calls that succeeded on a new connection after a connection loss.
+    # A worker compares it with its last value to know that it must send its
+    # subscriptions and cron entries again.
+    def reconnects
+      @reconnects_lock.synchronize { @reconnects }
     end
 
     def pusher
@@ -148,9 +157,11 @@ module Anway
     end
 
     # Sends BEAT with the thread count of the worker, so the server can ask for
-    # another count. Returns a Heartbeat.
-    def heartbeat(current_state = nil, concurrency: nil)
-      reply = call('BEAT', { wid: @wid, current_state: current_state, concurrency: concurrency }.compact)
+    # another count. Returns a Heartbeat. resend: false raises the first
+    # connection error, for a caller that has its own retry loop.
+    def heartbeat(current_state = nil, concurrency: nil, resend: true)
+      payload = { wid: @wid, current_state: current_state, concurrency: concurrency }.compact
+      reply = call('BEAT', payload, resend: resend)
 
       return Heartbeat.new(state: nil, concurrency: nil) if reply == 'OK'
 
@@ -315,31 +326,63 @@ module Anway
     # A lost connection (EOF, reset, TLS error, timeout, failed handshake)
     # closes that connection, and the command goes again on a new one. A reply
     # of the server, such as -ERR or NOTUNIQUE, is never resent.
-    def call(verb, argument = nil, wait: 0, on_resend: nil)
-      attempt = 0
+    def call(verb, argument = nil, wait: 0, on_resend: nil, resend: true)
+      deadline = resend ? reconnect_deadline : nil
+      resent = false
+      stale = 0
+      failures = 0
 
       begin
-        @pool.with(timeout: @timeout) { |connection| connection.command(verb, argument, wait: wait) }
+        reused = false
+
+        result = @pool.with(timeout: @timeout) do |connection, pooled|
+          reused = pooled
+
+          connection.command(verb, argument, wait: wait)
+        end
+
+        @reconnects_lock.synchronize { @reconnects += 1 } if resent
+
+        result
       rescue PoolTimeout
         raise
       rescue ConnectionError
-        raise if attempt >= @reconnect_attempts
+        raise unless deadline
 
-        attempt += 1
+        if reused && stale < STALE_RESENDS
+          stale += 1
+        else
+          pause = backoff(failures)
+          failures += 1
 
-        reconnect_pause(attempt)
+          raise if monotonic + pause > deadline
+
+          sleep(pause)
+        end
+
+        resent = true
         on_resend&.call
 
         retry
       end
     end
 
-    def reconnect_pause(attempt)
-      return if attempt == 1
+    # nil when resends are off.
+    def reconnect_deadline
+      return nil if @reconnect_timeout.nil? || @reconnect_timeout.negative?
 
-      delay = [RECONNECT_BASE * (2**(attempt - 2)), @reconnect_max_delay].min
+      monotonic + @reconnect_timeout
+    end
 
-      sleep(delay * (0.5 + (rand * 0.5)))
+    # Half of the step, plus a random part of the other half.
+    def backoff(failures)
+      step = [RECONNECT_BASE * (2**failures), RECONNECT_MAX_DELAY].min
+
+      (step / 2) + (rand * step / 2)
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def parse_url(url)

@@ -24,14 +24,17 @@ module Anway
       reset
     end
 
+    # Yields the connection, and true when it was in the pool before (a
+    # reused socket), false when it opened now.
     def with(timeout:)
       connection = checkout(timeout)
+      reused = !connection.nil?
       healthy = false
 
       begin
         connection ||= @opener.call
 
-        result = yield connection
+        result = yield connection, reused
         healthy = true
 
         result

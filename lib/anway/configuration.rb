@@ -6,7 +6,7 @@ require_relative 'pusher'
 module Anway
   class Configuration
     attr_accessor :url, :console_url, :pool_size, :timeout, :tls, :logger, :push_wrapper, :reloader, :log_tags,
-                  :idle_timeout, :reconnect_attempts, :reconnect_max_delay
+                  :idle_timeout, :reconnect_timeout
     attr_reader :middleware, :error_handlers, :async_push, :push_error_handler
 
     def initialize
@@ -16,8 +16,7 @@ module Anway
       @timeout = 10
       @tls = nil
       @idle_timeout = Pool::DEFAULT_IDLE_TIMEOUT
-      @reconnect_attempts = Client::RECONNECT_ATTEMPTS
-      @reconnect_max_delay = Client::RECONNECT_MAX_DELAY
+      @reconnect_timeout = Client::RECONNECT_TIMEOUT
       @log_tags = true
       @logger = Logger.new($stdout, level: Logger::INFO)
       @push_wrapper = ->(&block) { block.call }
@@ -30,7 +29,7 @@ module Anway
 
     # The options of Anway::Client that keep its connections up.
     def connection_options
-      { idle_timeout: idle_timeout, reconnect_attempts: reconnect_attempts, reconnect_max_delay: reconnect_max_delay }
+      { idle_timeout: idle_timeout, reconnect_timeout: reconnect_timeout }
     end
 
     # The options of push_async: batch, linger (seconds), max_pending,

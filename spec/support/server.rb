@@ -46,6 +46,14 @@ class TestServer
     start
   end
 
+  # A restart on a new empty data dir, as a server that lost its volume.
+  def restart_fresh
+    kill
+    FileUtils.rm_rf(dir)
+    @dir = Dir.mktmpdir
+    start
+  end
+
   # stop asks the server to shut down, as a deploy or a Puma restart does.
   def stop
     return unless pid

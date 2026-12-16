@@ -1,9 +1,20 @@
 # frozen_string_literal: true
 
+require 'net/http'
+require 'socket'
+
 RSpec.describe 'reconnect' do
   let(:fakes) { [] }
 
   after { fakes.each(&:close) }
+
+  # The tags of the client cron entries, as GET /api/v1/schedules shows them.
+  def cron_tags(api_addr)
+    host, port = api_addr.split(':')
+    body = Net::HTTP.new(host, port.to_i).get('/api/v1/schedules', 'Authorization' => 'Bearer t').body
+
+    JSON.parse(body)['cron'].select { |entry| entry['source'] == 'client' }.map { |entry| entry['tag'] }
+  end
 
   def fake(&responder)
     FakeServer.new(&responder).tap { |server| fakes << server }
@@ -56,12 +67,41 @@ RSpec.describe 'reconnect' do
     expect(server.commands.size).to eq(1)
   end
 
-  it 'R04 stops after reconnect_attempts' do
+  it 'R04 stops the resends after reconnect_timeout' do
     server = fake { :close }
-    client = open_client(server.url, reconnect_attempts: 2, reconnect_max_delay: 0.01)
+    client = open_client(server.url, reconnect_timeout: 0.3)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
     expect { client.push(Anway::Job.new('x')) }.to raise_error(Anway::ConnectionError)
+
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    expect(elapsed).to be < 1
+    expect(server.commands.size).to be > 1
+  end
+
+  it 'R04 sends no resend with a negative or nil reconnect_timeout' do
+    [-1, nil].each do |limit|
+      server = fake { :close }
+      client = open_client(server.url, reconnect_timeout: limit)
+
+      expect { client.push(Anway::Job.new('x')) }.to raise_error(Anway::ConnectionError)
+      expect(server.commands.size).to eq(1)
+    end
+  end
+
+  it 'R04 resends at once when a pooled socket was dead, and counts the reconnect' do
+    server = fake { |_line, count| count == 2 ? :close : '+OK' }
+    client = open_client(server.url, pool_size: 1)
+
+    client.push(Anway::Job.new('x'))
+
+    expect(client.reconnects).to eq(0)
+
+    client.push(Anway::Job.new('x'))
+
     expect(server.commands.size).to eq(3)
+    expect(client.reconnects).to eq(1)
   end
 
   it 'R05 opens a new connection for one that was idle too long' do
@@ -133,6 +173,38 @@ RSpec.describe 'reconnect' do
       client.push(Anway::Job.new('reconnect.job', [2]))
 
       expect(done.pop(timeout: 10)).to eq(2)
+    ensure
+      runner&.stop
+    end
+
+    it 'R10 sends the subscriptions and the cron entries again after a server lost its data' do
+      api_addr = "127.0.0.1:#{TCPServer.new('127.0.0.1', 0).then { |socket| socket.addr[1].tap { socket.close } }}"
+      server = start_server('ANWAY_API_ADDR' => api_addr, 'ANWAY_API_TOKEN' => 't')
+
+      subscription = Anway::Worker::Subscription.new(
+        topic: 'user.created', queue: 'default', event: 'welcome', retry: nil, reserve_for: nil
+      )
+
+      runner = Anway::Runner.new(
+        concurrency: 1,
+        url: server.url,
+        tag: 'shop',
+        beat_interval: 0.2,
+        subscriptions: [subscription],
+        cron: [{ 'schedule' => '0 0 * * *', 'job' => { 'type' => 'refill' } }],
+        logger: Logger.new(File::NULL)
+      )
+
+      run_in_thread(runner)
+
+      client = open_client(server.url)
+
+      wait_for { client.publish('user.created').jobs == 1 }
+
+      server.restart_fresh
+
+      wait_for(10) { client.publish('user.created').jobs == 1 }
+      wait_for(10) { cron_tags(api_addr).include?('shop') }
     ensure
       runner&.stop
     end
