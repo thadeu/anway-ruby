@@ -71,11 +71,14 @@ RSpec.describe 'anway command' do
     expect(status.exitstatus).to eq(2)
   end
 
-  it 'exits with 1 when the server is down' do
-    env = { 'ANWAY_URL' => 'tcp://127.0.0.1:1' }
-    _output, status = Open3.capture2e(env, *ruby_command, '-r', 'spec/fixtures/jobs.rb', chdir: root)
+  it 'waits for a server that is down, and stops at TERM' do
+    pid, reader = spawn_cli('tcp://127.0.0.1:1', '-r', 'spec/fixtures/jobs.rb')
 
-    expect(status.exitstatus).to eq(1)
+    expect(read_until(reader, 'can not reach the server')).to include('next try')
+
+    Process.kill('TERM', pid)
+
+    expect(wait_exit(pid)).to eq(0)
   end
 
   it 'derives queues from classes, runs a job, and stops at TERM' do

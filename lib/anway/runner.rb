@@ -11,6 +11,7 @@ module Anway
   class Runner
     BEAT_INTERVAL = 15
     ERROR_PAUSE = 1
+    REGISTER_MAX_PAUSE = 30
     EMPTY_FETCH_MINIMUM = 0.2
     BACKTRACE_LINES = 30
     DEFAULT_RETRY = 25
@@ -62,7 +63,8 @@ module Anway
         identity: {
           hostname: hostname, tag: tag, name: name, queues: @queues.names, concurrency: concurrency,
           autoscale: autoscale, max_concurrency: limit
-        }
+        },
+        **Anway.config.connection_options
       )
     end
 
@@ -87,10 +89,7 @@ module Anway
     def run
       cron = cron_entries
 
-      @client.heartbeat(nil, concurrency: @concurrency)
-
-      subscribe_all
-      schedule_all(cron)
+      return shutdown_beat(nil) unless register(cron)
 
       @lock.synchronize { @processors = Array.new(@concurrency) { start_processor } }
 
@@ -100,14 +99,54 @@ module Anway
 
       wait_for_stop
       shutdown
-
-      @stopped_beat.close
-      beat_thread.join
+      shutdown_beat(beat_thread)
     ensure
       @client.close
     end
 
     private
+
+    def shutdown_beat(thread)
+      @stopped_beat.close
+      thread&.join
+    end
+
+    # Sends the first beat, the subscriptions, and the cron entries. While the
+    # server can not be reached, it tries again forever, with a wait that
+    # grows to REGISTER_MAX_PAUSE seconds. Returns false when a stop comes
+    # first. A reply of the server, such as a bad cron entry, is raised.
+    def register(cron)
+      pause = ERROR_PAUSE
+
+      loop do
+        @client.heartbeat(nil, concurrency: @concurrency)
+
+        subscribe_all
+        schedule_all(cron)
+
+        return true
+      rescue ConnectionError => e
+        @logger.warn("anway can not reach the server, next try in #{pause}s: #{e.message}")
+
+        return false if stop_requested?(pause)
+
+        pause = [pause * 2, REGISTER_MAX_PAUSE].min
+      end
+    end
+
+    # Waits up to seconds for a signal. A stop returns true, and quiet or dump
+    # do their work.
+    def stop_requested?(seconds)
+      return false unless @events_reader.wait_readable(seconds)
+
+      case @events_reader.read_nonblock(1)
+      when 's' then return true
+      when 'q' then stop_fetching
+      when 'd' then dump_threads
+      end
+
+      false
+    end
 
     def signal(letter)
       @events_writer.write_nonblock(letter, exception: false)
@@ -223,7 +262,7 @@ module Anway
       else
         state
       end
-    rescue Error => e
+    rescue StandardError => e
       @logger.warn("beat failed: #{e.message}")
 
       state
@@ -294,7 +333,7 @@ module Anway
 
     def fetch_next
       @client.fetch(*@queues.order)
-    rescue Error => e
+    rescue StandardError => e
       @logger.warn("fetch failed: #{e.message}")
       pause(ERROR_PAUSE)
 

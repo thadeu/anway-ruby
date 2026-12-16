@@ -244,10 +244,15 @@ RSpec.describe 'embedded server' do
     end
 
     it 'runs no server with `anway worker`' do
-      pid, = anway('worker')
+      pid, reader = anway('worker')
 
-      expect(exit_status(pid).exitstatus).to eq(1)
+      read_until(reader, 'can not reach the server')
+
       expect(open?).to be(false)
+
+      Process.kill('TERM', pid)
+
+      expect(exit_status(pid).exitstatus).to eq(0)
     end
 
     it 'runs no server when ANWAY_URL is set' do

@@ -12,6 +12,14 @@ module Anway
     PROTOCOL_VERSION = 2
     READ_SIZE = 16_384
 
+    # TCP keepalive: the first probe after KEEPALIVE_IDLE idle seconds, then
+    # one probe each KEEPALIVE_INTERVAL seconds, and the socket closes after
+    # KEEPALIVE_COUNT probes with no answer. It keeps NAT entries alive and
+    # finds a dead path. A platform without an option uses its own value.
+    KEEPALIVE_IDLE = 15
+    KEEPALIVE_INTERVAL = 15
+    KEEPALIVE_COUNT = 4
+
     # identity holds more HELLO fields of a worker, such as tag, queues, and
     # concurrency. Its hostname replaces the machine name.
     def initialize(endpoint, timeout:, tls: nil, wid: nil, labels: [], identity: {})
@@ -50,11 +58,32 @@ module Anway
     def open_socket(endpoint, tls)
       socket = Socket.tcp(endpoint.host, endpoint.port, connect_timeout: @timeout, resolv_timeout: @timeout)
 
+      keepalive(socket)
+
       return socket unless endpoint.tls
 
       wrap_tls(socket, endpoint.host, tls)
     rescue SystemCallError, SocketError, OpenSSL::SSL::SSLError => e
       raise ConnectionError, e.message
+    end
+
+    def keepalive(socket)
+      socket.setsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE, true)
+
+      idle = Socket.const_defined?(:TCP_KEEPIDLE) ? Socket::TCP_KEEPIDLE : (Socket.const_defined?(:TCP_KEEPALIVE) && Socket::TCP_KEEPALIVE)
+
+      tcp_option(socket, idle, KEEPALIVE_IDLE)
+      tcp_option(socket, Socket.const_defined?(:TCP_KEEPINTVL) && Socket::TCP_KEEPINTVL, KEEPALIVE_INTERVAL)
+      tcp_option(socket, Socket.const_defined?(:TCP_KEEPCNT) && Socket::TCP_KEEPCNT, KEEPALIVE_COUNT)
+    end
+
+    # An option that the platform does not have, or refuses, is skipped.
+    def tcp_option(socket, option, value)
+      return unless option
+
+      socket.setsockopt(Socket::IPPROTO_TCP, option, value)
+    rescue SystemCallError
+      nil
     end
 
     def wrap_tls(socket, host, tls)

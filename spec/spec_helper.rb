@@ -4,6 +4,7 @@ require 'logger'
 require 'anway'
 require 'anway/testing'
 require_relative 'support/server'
+require_relative 'support/fake_server'
 
 Anway.config.logger = Logger.new(File::NULL)
 

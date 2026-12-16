@@ -17,6 +17,14 @@ module Anway
 
   class ConnectionError < Error; end
 
+  # All connections of the pool are in use for the whole timeout. The client
+  # does not resend on it, because the server was not asked.
+  class PoolTimeout < ConnectionError
+    def initialize(message = 'no free connection')
+      super
+    end
+  end
+
   class UnknownJob < Error; end
 
   class ServerError < Error

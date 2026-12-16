@@ -539,7 +539,26 @@ client.push(Anway::Job.new('email.welcome', [1]))
 client.push_bulk([Anway::Job.new('email.welcome', [2]), Anway::Job.new('email.welcome', [3])])
 ```
 
-The error kinds are `Anway::NotUnique`, `Anway::Closed`, `Anway::ServerError`, and `Anway::ConnectionError`. A failed call does not resend.
+The error kinds are `Anway::NotUnique`, `Anway::Closed`, `Anway::ServerError`, and `Anway::ConnectionError`.
+
+### Connections
+
+A connection never stays broken. A proxy or a NAT can close an idle socket with no notice, and a server can restart:
+
+- **Resend on a lost connection:** a command that fails with EOF, a reset, a TLS error, a timeout, or a failed handshake closes that connection and goes again on a new one. The first resend is at once. Each next one waits 0.1 s, then twice as long, with jitter, up to `reconnect_max_delay`. After `reconnect_attempts` resends, the call raises `Anway::ConnectionError`.
+- **No resend on a reply:** `-ERR` (`Anway::ServerError`) and `NOTUNIQUE` (`Anway::NotUnique`) are answers of the server, so they are never resent.
+- **Pushes:** a job has its `jid` before the send, so a resend is safe. When the server already has the `jid` after a resend, the first send went in, and `push` and `push_bulk` treat it as pushed. A `NotUnique` after a resend is raised: the client can not tell if the lock is from the first send or from another job.
+- **Idle connections:** a pooled connection that was not used for `idle_timeout` seconds is closed and opened again before use.
+- **TCP keepalive:** each socket sends a keepalive probe after 15 s idle, then each 15 s, and closes after 4 probes with no answer (where the platform has the options).
+- **Workers:** a worker that starts while the server is down waits for it, and tries again with a wait that grows to 30 s. Fetch and beat loops never stop on a lost connection. Each new connection sends HELLO with the worker identity again.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `idle_timeout` | `30` | Seconds before an unused pooled connection is opened again. `nil` keeps it. |
+| `reconnect_attempts` | `8` | Resends of one command after a lost connection. |
+| `reconnect_max_delay` | `2` | The longest wait in seconds between two resends. |
+
+`Anway::Client.new(url, idle_timeout: 30, reconnect_attempts: 8, reconnect_max_delay: 2)` sets them on one client, and `config.idle_timeout`, `config.reconnect_attempts`, and `config.reconnect_max_delay` on `Anway.client` and the worker.
 
 ## Configuration
 
@@ -547,6 +566,9 @@ The error kinds are `Anway::NotUnique`, `Anway::Closed`, `Anway::ServerError`, a
 Anway.configure do |config|
   config.pool_size = 8
   config.timeout = 10
+  config.idle_timeout = 30
+  config.reconnect_attempts = 8
+  config.reconnect_max_delay = 2
   config.tls = { ca_file: 'ca.pem' }
   config.use MyMiddleware.new
   config.on_error { |error, job| report(error, job) }

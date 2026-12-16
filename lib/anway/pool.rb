@@ -3,12 +3,20 @@
 module Anway
   # Connections open at first use. A forked process starts with an empty pool
   # and does not touch the sockets of its parent.
+  #
+  # A connection that was not used for idle_timeout seconds is closed and a new
+  # one opens before use, because a proxy or a NAT on the path can drop an idle
+  # socket with no notice. nil keeps idle connections.
   class Pool
-    # A wrapper, because a pop timeout also returns nil.
-    Slot = Data.define(:connection)
+    DEFAULT_IDLE_TIMEOUT = 30
 
-    def initialize(size, &opener)
+    # A wrapper, because a pop timeout also returns nil. used_at is the
+    # monotonic time of the last use.
+    Slot = Data.define(:connection, :used_at)
+
+    def initialize(size, idle_timeout: DEFAULT_IDLE_TIMEOUT, &opener)
       @size = size
+      @idle_timeout = idle_timeout
       @opener = opener
       @lock = Mutex.new
       @closed = false
@@ -43,7 +51,7 @@ module Anway
         return if @closed || size <= @size
 
         @slots.max = size
-        (size - @size).times { @slots.push(Slot.new(nil)) }
+        (size - @size).times { @slots.push(empty_slot) }
         @size = size
       end
     end
@@ -68,7 +76,11 @@ module Anway
       @pid = Process.pid
       @slots = Thread::SizedQueue.new(@size)
 
-      @size.times { @slots.push(Slot.new(nil)) }
+      @size.times { @slots.push(empty_slot) }
+    end
+
+    def empty_slot
+      Slot.new(connection: nil, used_at: nil)
     end
 
     def checkout(timeout)
@@ -79,9 +91,24 @@ module Anway
       entry = @slots.pop(timeout: timeout)
 
       raise Closed if entry.nil? && @slots.closed?
-      raise ConnectionError, 'no free connection' if entry.nil?
+      raise PoolTimeout if entry.nil?
 
-      entry.connection
+      fresh(entry)
+    end
+
+    # Returns the connection of the slot, or nil when it was idle too long.
+    def fresh(entry)
+      connection = entry.connection
+
+      return connection unless connection && idle?(entry)
+
+      connection.close
+
+      nil
+    end
+
+    def idle?(entry)
+      @idle_timeout && monotonic - entry.used_at > @idle_timeout
     end
 
     def checkin(connection, healthy)
@@ -89,9 +116,13 @@ module Anway
 
       return connection&.close if @slots.closed?
 
-      @slots.push(Slot.new(healthy ? connection : nil))
+      @slots.push(healthy && connection ? Slot.new(connection: connection, used_at: monotonic) : empty_slot)
     rescue ClosedQueueError
       connection&.close
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
   end
 end

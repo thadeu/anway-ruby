@@ -42,7 +42,8 @@ module Anway
     def client
       @lock.synchronize do
         @client ||= Client.new(
-          config.url, pool_size: config.pool_size, timeout: config.timeout, tls: config.tls, async: async_options
+          config.url, pool_size: config.pool_size, timeout: config.timeout, tls: config.tls, async: async_options,
+          **config.connection_options
         )
       end
     end

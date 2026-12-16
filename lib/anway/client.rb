@@ -10,6 +10,18 @@ module Anway
     DEFAULT_PORT = 7419
     FETCH_WAIT = 2
 
+    # A command that loses its connection goes again on a new one, up to
+    # reconnect_attempts more times. The first resend is at once, because an
+    # old pooled socket is the usual cause. Each next one waits RECONNECT_BASE
+    # seconds, twice as long each time, with jitter, up to
+    # reconnect_max_delay seconds.
+    RECONNECT_ATTEMPTS = 8
+    RECONNECT_BASE = 0.1
+    RECONNECT_MAX_DELAY = 2
+
+    # The reason of the server for a jid that it already has.
+    DUPLICATE = 'already exists'
+
     # The most jobs that one PUSHB takes, and the most events that one
     # PUBLISHB takes.
     MAX_BULK = 1000
@@ -30,14 +42,21 @@ module Anway
 
     # A blank URL uses ANWAY_URL, then the local default.
     # async has the options of Anway::Pusher, for push_async.
-    def initialize(url = nil, pool_size: 8, timeout: 10, tls: nil, wid: nil, labels: [], identity: {}, async: {})
+    # idle_timeout: seconds after which an unused pooled connection is opened
+    # again before use (nil keeps it). reconnect_attempts and
+    # reconnect_max_delay: see RECONNECT_ATTEMPTS.
+    def initialize(url = nil, pool_size: 8, timeout: 10, tls: nil, wid: nil, labels: [], identity: {}, async: {},
+                   idle_timeout: Pool::DEFAULT_IDLE_TIMEOUT, reconnect_attempts: RECONNECT_ATTEMPTS,
+                   reconnect_max_delay: RECONNECT_MAX_DELAY)
       @endpoint = parse_url(url || ENV.fetch('ANWAY_URL', nil) || DEFAULT_URL)
       @timeout = timeout
       @wid = wid
       @async = async
       @pusher_lock = Mutex.new
+      @reconnect_attempts = reconnect_attempts
+      @reconnect_max_delay = reconnect_max_delay
 
-      @pool = Pool.new(pool_size) do
+      @pool = Pool.new(pool_size, idle_timeout: idle_timeout) do
         Connection.new(@endpoint, timeout: timeout, tls: tls, wid: wid, labels: labels, identity: identity)
       end
     end
@@ -68,9 +87,19 @@ module Anway
       @pusher_lock.synchronize { @pusher ||= Pusher.new(self, **@async) }
     end
 
-    # Raises NotUnique when a unique lock blocks the job.
+    # Raises NotUnique when a unique lock blocks the job. After a lost
+    # connection the push goes again with the same jid. When the server
+    # already has that jid then, the first send went in, so it is not an
+    # error. A NotUnique after a resend is raised: the client can not tell
+    # if the lock is of the first send or of another job.
     def push(job)
-      call('PUSH', job.to_h)
+      resent = false
+
+      begin
+        call('PUSH', job.to_h, on_resend: -> { resent = true })
+      rescue ServerError => e
+        raise unless resent && e.message.include?(DUPLICATE)
+      end
 
       job.jid
     end
@@ -86,7 +115,12 @@ module Anway
 
       return {} if jobs.empty?
 
-      JSON.parse(call('PUSHB', jobs.map(&:to_h)))
+      resent = false
+      failures = JSON.parse(call('PUSHB', jobs.map(&:to_h), on_resend: -> { resent = true }))
+
+      return failures unless resent
+
+      failures.reject { |_jid, reason| reason.to_s.include?(DUPLICATE) }
     end
 
     # Returns the next job, or nil when no job arrives in about 2 seconds.
@@ -278,8 +312,34 @@ module Anway
       true
     end
 
-    def call(verb, argument = nil, wait: 0)
-      @pool.with(timeout: @timeout) { |connection| connection.command(verb, argument, wait: wait) }
+    # A lost connection (EOF, reset, TLS error, timeout, failed handshake)
+    # closes that connection, and the command goes again on a new one. A reply
+    # of the server, such as -ERR or NOTUNIQUE, is never resent.
+    def call(verb, argument = nil, wait: 0, on_resend: nil)
+      attempt = 0
+
+      begin
+        @pool.with(timeout: @timeout) { |connection| connection.command(verb, argument, wait: wait) }
+      rescue PoolTimeout
+        raise
+      rescue ConnectionError
+        raise if attempt >= @reconnect_attempts
+
+        attempt += 1
+
+        reconnect_pause(attempt)
+        on_resend&.call
+
+        retry
+      end
+    end
+
+    def reconnect_pause(attempt)
+      return if attempt == 1
+
+      delay = [RECONNECT_BASE * (2**(attempt - 2)), @reconnect_max_delay].min
+
+      sleep(delay * (0.5 + (rand * 0.5)))
     end
 
     def parse_url(url)
